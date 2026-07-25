@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Narrative Assist — EMS Documentation</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="header-left">
+      <span class="status-dot"></span>
+      <div>
+        <div class="brand-title">Narrative Assist</div>
+        <div class="brand-sub">run documentation, your way</div>
+      </div>
+    </div>
+    <div class="row">
+      <div class="run-meta" id="clockMeta"></div>
+      <button class="icon-btn" id="archiveBtn" title="Saved reports" aria-label="Saved reports">🗂</button>
+      <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
+    </div>
+  </div>
+
+  <div class="section-tabs" id="sectionTabs"></div>
+
+  <div class="layout">
+    <div class="panel">
+      <div class="panel-label">Click-to-build</div>
+      <div id="builderWrap"></div>
+    </div>
+
+    <div class="panel work-panel">
+      <div>
+        <div class="panel-label">Shorthand Notes <span class="n">(optional, for AI drafting)</span></div>
+        <textarea class="notes" id="notesBox" placeholder="Jot extra details in shorthand if you want the AI to expand a full narrative around your building blocks..."></textarea>
+        <div class="row between" style="margin-top:8px;">
+          <button class="btn btn-primary" id="draftBtn">Draft narrative with AI</button>
+          <span class="status-line" id="draftStatus"></span>
+        </div>
+      </div>
+
+      <div>
+        <div class="panel-label">Narrative Draft</div>
+        <textarea class="draft" id="draftBox" placeholder="Click template pieces on the left to build your narrative here, sentence by sentence. Edit freely at any time."></textarea>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn btn-ghost btn-sm" id="copyBtn">Copy narrative</button>
+          <button class="btn btn-ghost btn-sm" id="saveArchiveBtn">Save to archive</button>
+          <button class="btn btn-ghost btn-sm" id="saveNewArchiveBtn">Save & start new</button>
+          <button class="btn btn-ghost btn-sm" id="clearBtn">Clear</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="row between">
+          <div class="panel-label" style="margin-bottom:6px;">Review Before Submitting</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary btn-sm" id="reviewBtn">Review narrative</button>
+          <span class="status-line" id="reviewStatus"></span>
+        </div>
+        <div class="review-block" id="reviewResults"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Archive modal -->
+<div class="modal-overlay" id="archiveOverlay" style="display:none;">
+  <div class="modal">
+    <div class="row between">
+      <h3>Saved Reports</h3>
+      <button class="icon-btn" id="closeArchive" aria-label="Close">✕</button>
+    </div>
+    <div class="storage-note">Saved locally in this browser only — not synced, not encrypted. Treat this as a working scratchpad, not your permanent PCR record. Clear entries once they're filed for real.</div>
+    <div id="archiveList"></div>
+  </div>
+</div>
+
+<!-- Settings modal -->
+<div class="modal-overlay" id="modalOverlay" style="display:none;">
+  <div class="modal">
+    <div class="row between">
+      <h3>Settings</h3>
+      <button class="icon-btn" id="closeModal" aria-label="Close">✕</button>
+    </div>
+
+    <div class="section-tabs" style="margin:10px 0 16px;">
+      <button class="section-tab active" id="tab-style">Style examples</button>
+      <button class="section-tab" id="tab-teach">Teach me</button>
+      <button class="section-tab" id="tab-templates">Templates</button>
+    </div>
+
+    <div id="pane-style">
+      <p class="modal-sub">Paste a few of your own past narratives. The AI drafter matches this phrasing and structure — it won't invent clinical facts you didn't give it.</p>
+      <div class="form-grid">
+        <textarea id="newExampleBox" style="min-height:100px;" placeholder="Paste a past narrative here..."></textarea>
+        <button class="btn btn-primary btn-sm" id="addExampleBtn" style="align-self:flex-start;">Save example</button>
+      </div>
+      <div id="exampleList"></div>
+    </div>
+
+    <div id="pane-teach" style="display:none;">
+      <p class="modal-sub">Explicit rules, stored exactly as you write them — never reworded by the app. These are enforced as hard constraints whenever the AI drafts or reviews a narrative.</p>
+      <div class="form-grid">
+        <textarea id="newTeachMeBox" style="min-height:70px;" placeholder="e.g. Always list vitals in this order: BP, HR, RR, SpO2, BGL."></textarea>
+        <button class="btn btn-primary btn-sm" id="addTeachMeBtn" style="align-self:flex-start;">Save rule</button>
+      </div>
+      <div id="teachMeList"></div>
+    </div>
+
+    <div id="pane-templates" style="display:none;">
+      <p class="modal-sub">Build a new click-to-fill sentence for any section. Leave fields empty to create a one-click quick phrase instead.</p>
+
+      <div class="form-grid">
+        <div>
+          <span class="field-label">Section</span>
+          <select id="tplSectionSelect"></select>
+        </div>
+        <div>
+          <span class="field-label">Template title</span>
+          <input type="text" id="tplTitle" placeholder="e.g. Airway management">
+        </div>
+        <div>
+          <span class="field-label">Template sentence — use {fieldKey} for each blank, or write a plain sentence for a quick phrase</span>
+          <textarea id="tplString" style="min-height:60px;" placeholder="e.g. Airway was {airway} and {breathing}."></textarea>
+        </div>
+      </div>
+
+      <hr class="div">
+      <div class="template-title">Fields for this template (optional)</div>
+      <div class="form-grid">
+        <div class="row">
+          <div style="flex:1;">
+            <span class="field-label">Field key (no spaces)</span>
+            <input type="text" id="fieldKey" placeholder="e.g. airway">
+          </div>
+          <div style="flex:1;">
+            <span class="field-label">Field label (shown to you)</span>
+            <input type="text" id="fieldLabel" placeholder="e.g. Airway status">
+          </div>
+        </div>
+        <div>
+          <span class="field-label">Field type</span>
+          <select id="fieldTypeSelect">
+            <option value="buttons">Buttons (click one)</option>
+            <option value="dropdown">Dropdown (with custom option)</option>
+            <option value="text">Free text</option>
+            <option value="number">Number</option>
+          </select>
+        </div>
+        <div id="fieldOptionsRow">
+          <span class="field-label">Options (comma separated)</span>
+          <input type="text" id="fieldOptions" placeholder="e.g. patent, compromised, obstructed">
+        </div>
+        <div id="fieldCustomRow" style="display:none;">
+          <label style="font-size:12.5px; color:var(--text-dim); display:flex; align-items:center; gap:6px;">
+            <input type="checkbox" id="fieldAllowCustom"> Allow typing a custom value
+          </label>
+        </div>
+        <div id="fieldPlaceholderRow" style="display:none;">
+          <span class="field-label">Placeholder text</span>
+          <input type="text" id="fieldPlaceholder" placeholder="e.g. 16">
+        </div>
+        <button class="btn btn-ghost btn-sm" id="addFieldBtn" style="align-self:flex-start;">Add field</button>
+      </div>
+      <div id="fieldBuilderList"></div>
+
+      <div class="row" style="margin-top:14px;">
+        <button class="btn btn-primary btn-sm" id="saveTemplateBtn">Save template</button>
+        <span class="status-line" id="tplStatus"></span>
+      </div>
+
+      <hr class="div">
+      <div class="template-title">Existing templates in this section</div>
+      <div id="templateList"></div>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+{
+  "name": "ems-narrative-assist",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  }
+}
