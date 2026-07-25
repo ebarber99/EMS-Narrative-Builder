@@ -1,49 +1,68 @@
 # Narrative Assist
 
-A click-to-build EMS narrative tool, structured around your 11-step narrative order:
-Dispatch → Arrival & Presentation → History of Event → Complaint & Medical History →
-Initial Assessment → Vitals & Monitoring → Treatments → Extrication & Movement →
-Reassessment & Transport → Hospital Notification → Arrival & Transfer of Care.
+A click-to-build EMS narrative tool. The narrative is 10 section blocks, always in the
+same order: Dispatch → Arrival & Presentation → History of Event & Complaint → Initial
+Assessment → Vitals & Monitoring → Treatments → Extrication & Movement → Reassessment &
+Transport → Hospital Notification → Arrival & Transfer of Care.
 
 ## What's in here
-- `index.html`, `style.css`, `app.js` — the site itself. All data (templates, teach-me
-  rules, style examples, archive, current draft) is saved in your browser's local
+- `index.html`, `style.css`, `app.js` — the site itself. All data (run data, section
+  text, teach-me rules, style examples, archive) is saved in your browser's local
   storage, per device.
-- `netlify/functions/draft.js` — serverless function that expands shorthand notes into
-  a full narrative using the Anthropic API. Runs server-side so your API key is never
-  exposed in the browser.
-- `netlify/functions/review.js` — serverless function that reviews a finished narrative
-  against your teach-me rules and a standard completeness checklist, returning specific
-  gaps as questions (never auto-inserted facts).
+- `netlify/functions/draft.js` — expands shorthand notes into a full narrative using the
+  Anthropic API.
+- `netlify/functions/review.js` — reviews a finished narrative against your teach-me
+  rules and a standard completeness checklist, returning specific gaps as questions.
+- `netlify/functions/reorganize.js` — powers the "Reorganize sections" button: relocates
+  existing sentences into their correct section, never rewords or drops anything, and
+  flags anything ambiguous instead of guessing.
 - `netlify.toml` — Netlify config.
 
-## Features
+All three functions run server-side so your API key is never exposed in the browser.
 
-**Click-to-build templates.** Each of the 11 sections has fill-in-the-blank sentences —
-click buttons, pick from dropdowns, or type short values — that assemble and insert into
-your draft. Multi-field templates (like IV gauge + site, or ECG rhythm + rate) need a
-final "Insert" click; single-button and zero-field "quick phrase" templates insert
-immediately on click. Every section also has a plain "type your own sentence" box as an
-escape hatch.
+## How it works
 
-**Teach me.** Settings → Teach me. Explicit rules you write yourself, stored and shown
-back exactly as typed — never reworded or summarized by the app. These are sent as hard
-constraints to both the AI drafting and review features. Seeded with the rule set you
-provided; edit or delete freely.
+**Each tab builds one section, not the whole narrative.** Toggle buttons, dropdowns, and
+short text fields assemble a live preview at the bottom of the tab. Buttons are true
+on/off toggles — click again to deselect — so nothing duplicates from a stray second
+click. When you're happy with the preview, **Insert/Update this section** writes it into
+that section's block. Clicking Insert/Update again on the same tab *replaces* that
+section's block rather than adding a second copy; if the block looks like you've hand-
+edited it since the last auto-generation, you'll get a confirmation before it's
+overwritten.
 
-**Draft narrative with AI.** Turns shorthand notes into full prose, following your
-teach-me rules and matching the phrasing/structure of your saved style examples. Only
-uses facts you actually typed.
+**Auto-pull.** Responding units, mutual aid company, and hospital/facility name are
+captured once (on Dispatch, Reassessment, Notification, or Disposition — whichever you
+fill in first) and offered back everywhere else that references them, shown at the top
+of the page in the run-data strip.
 
-**Review before submitting.** Checks your draft against a standard EMS completeness
-checklist (missing vitals, pain scores, med dose/route/response, extrication/transfer
-method, notification details, clarity issues, etc.) plus your teach-me rules. Nothing is
-inserted automatically — each gap shows up as a short question with a field for your
-answer and an **Add** button, so only facts you supply make it into the narrative. If
-nothing's missing, it says so plainly.
+**Repeatable entries.** A few builders (unit actions on arrival, reported history,
+treatments given) let you click **Add** more than once — each addition becomes its own
+line item you can remove individually, and they all combine into that section's
+paragraph in order.
 
-**Archive.** Save a finished narrative with a label, browse past reports, reload one back
-into the draft, or delete it. Stored locally in your browser only.
+**Manual entry.** Every tab has a "type your own sentence" box that appends directly to
+that section — the button system is a shortcut, not a requirement. You can also just
+type straight into any section block in the Narrative panel on the right; it's a normal
+editable text box.
+
+**Draft with AI.** Turns shorthand notes into prose in a separate scratch area — it does
+not auto-insert into your sections. Copy the pieces you want into the right section
+blocks by hand, so nothing lands somewhere you didn't choose.
+
+**Reorganize sections.** For text that's landed in the wrong place (hand-typed edits, or
+pasted-in AI drafts), this relocates existing sentences to their correct section —
+copying them verbatim, never rewording — and shows you a before/after per section to
+approve individually or all at once. Anything genuinely ambiguous (conflicting or
+duplicate-seeming sentences) is listed separately rather than moved automatically.
+
+**Review before submitting.** Checks the full narrative against a standard EMS
+completeness checklist plus your teach-me rules. Nothing is inserted automatically —
+each gap is a short question with a field for your answer, a section picker for where it
+should go, and an **Add** button.
+
+**Archive.** Save a finished report with a label, browse past ones, reload, or delete.
+Stored locally in your browser only.
 
 ## Deploying to Netlify
 
@@ -81,12 +100,14 @@ Create a `.env` file in this folder with `ANTHROPIC_API_KEY=sk-ant-...` — don'
 
 ## Customizing
 
-- ⚙ → **Templates**: add new click-to-fill sentences to any section — pick a section,
-  write the sentence with `{fieldKey}` placeholders, add fields one at a time. Leave
-  fields empty to create a one-click quick phrase instead.
 - ⚙ → **Teach me**: your explicit rules — add, remove, edit by deleting and re-adding.
 - ⚙ → **Style examples**: paste past narratives so AI drafting matches your voice.
 - 🗂 **Archive**: browse, reload, or delete saved reports.
+- The button/dropdown wording for each tab now lives directly in `app.js` (in the
+  `SECTION_DEFS` object) rather than an in-app editor, since each tab's layout is custom-
+  built rather than generated from a generic template list. Ask for wording or option
+  changes and they'll be edited directly in code — that's the "later pass" already
+  flagged as still open for several tabs.
 
 ## A note on patient data
 
