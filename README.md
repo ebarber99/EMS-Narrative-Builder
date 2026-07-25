@@ -64,6 +64,32 @@ should go, and an **Add** button.
 **Archive.** Save a finished report with a label, browse past ones, reload, or delete.
 Stored locally in your browser only.
 
+**Toasts instead of pop-ups.** Clicking "Add" or "Insert/Update" without filling in the
+required fields shows a brief message near the bottom of the screen that fades on its
+own — no extra tap to dismiss, since that would work against reducing clicks overall.
+
+**Scene type + scene-specific sub-location (Tab 2).** Pick where the incident happened
+(private residence, street/roadway, workplace, health care office, and a long tail via
+dropdown), and the room/area options that follow change to match — a residence offers
+"kitchen/bedroom," a roadway offers "travel lane/shoulder," and so on.
+
+**Motor vehicle collision block (Tab 2).** Toggle "This is a motor vehicle collision" to
+reveal vehicles involved, pt's role, vehicle type, restraint, ejection-or-extrication
+details, damage/airbags/intrusion/entrapment, estimated speed, and a free "paint the
+picture" box for anything else — deliberately allowed to overlap with Assessment
+findings, since that's how a scene size-up narrative is meant to read.
+
+**Head-to-toe Assessment (Tab 4).** Skin (color/moisture/temperature + a PWD one-click
+preset), Head/Face and Speech & Neuro Screen (each with a "normal" preset plus
+multi-select findings), Eyes (independent left/right pupil size and reactivity, PERRLA
+preset, auto-collapses to one clause when both sides match). Remaining regions (Neck,
+Chest/Lungs, Cardiac, Abdomen, Back, Extremities, Perfusion, Neuro, General) still use
+simple normal-finding toggles as placeholders for a later detail pass.
+
+**Chest pain follow-up (Tab 3).** One combined sentence covering radiation, pain scale,
+onset, duration-or-since-time, and relief-with-which-medication, matching the way you'd
+actually write it rather than several short separate sentences.
+
 ## Deploying to Netlify
 
 1. **Get an Anthropic API key** (only needed for "Draft narrative with AI" and "Review

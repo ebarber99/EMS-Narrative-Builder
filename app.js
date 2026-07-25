@@ -64,9 +64,17 @@
     if (!s) return "";
     return /[.!?]$/.test(s) ? s : s + ".";
   }
+  function showToast(msg) {
+    const t = document.createElement("div");
+    t.className = "toast";
+    t.textContent = msg;
+    document.body.appendChild(t);
+    requestAnimationFrame(() => t.classList.add("show"));
+    setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 250); }, 2600);
+  }
 
   // ---------- persisted state ----------
-  let runData = { units: [], mutualAid: "Atlantic BLS", facility: "" };
+  let runData = { units: [], mutualAid: "Atlantic BLS", facility: "", dispatchReason: "" };
   let narrativeBlocks = {};       // sectionKey -> text
   let lastGenerated = {};         // sectionKey -> last auto-generated text (to detect hand-edits before overwrite)
   let sectionState = {};          // sectionKey -> builder state object
@@ -234,6 +242,111 @@
     return runData.units.slice();
   }
 
+  const SCENE_TYPE_QUICK = [
+    { label: "Private residence", value: "a private residence" },
+    { label: "Street/roadway", value: "a street/roadway" },
+    { label: "Workplace", value: "a workplace" },
+    { label: "Health care office", value: "a health care office" },
+    { label: "Urgent care clinic", value: "an urgent care clinic" }
+  ];
+  const SCENE_TYPE_DROPDOWN = [
+    { label: "Nursing home/skilled nursing facility", value: "a nursing home/skilled nursing facility" },
+    { label: "Assisted living facility", value: "an assisted living facility" },
+    { label: "School", value: "a school" },
+    { label: "Restaurant/bar", value: "a restaurant/bar" },
+    { label: "Retail store", value: "a retail store" },
+    { label: "Public building", value: "a public building" },
+    { label: "Parking lot", value: "a parking lot" },
+    { label: "Park/outdoor public space", value: "a park/outdoor public space" },
+    { label: "Construction/industrial site", value: "a construction/industrial site" },
+    { label: "Hotel/motel", value: "a hotel/motel" },
+    { label: "Place of worship", value: "a place of worship" },
+    { label: "Correctional facility", value: "a correctional facility" },
+    { label: "Airport/transit station", value: "an airport/transit station" },
+    { label: "Sporting event/stadium venue", value: "a sporting event/stadium venue" },
+    { label: "Farm/agricultural site", value: "a farm/agricultural site" },
+    { label: "Recreational facility/gym", value: "a recreational facility/gym" }
+  ];
+  const SUBLOCATION_MAP = {
+    "a private residence": ["Kitchen", "Bedroom", "Bathroom", "Living room", "Garage", "Basement", "Stairwell", "Hallway", "Front yard/outside"],
+    "a street/roadway": ["Travel lane", "Shoulder/roadside", "Intersection", "Crosswalk/sidewalk", "Median"],
+    "a workplace": ["Office", "Warehouse/production floor", "Break room", "Restroom", "Loading dock", "Parking lot"],
+    "a health care office": ["Exam room", "Waiting room", "Lobby", "Procedure room"],
+    "an urgent care clinic": ["Exam room", "Waiting room", "Lobby", "Procedure room"],
+    "a nursing home/skilled nursing facility": ["Resident room", "Common area/dayroom", "Dining room", "Bathroom", "Hallway"],
+    "an assisted living facility": ["Resident room", "Common area/dayroom", "Dining room", "Bathroom", "Hallway"],
+    "a school": ["Classroom", "Gymnasium", "Cafeteria", "Hallway", "Athletic field", "Playground"]
+  };
+
+  const MVC_ROLE_MAP = { "Driver": "driver", "Front passenger": "front passenger", "Rear passenger": "rear passenger", "Pedestrian struck": "pedestrian struck by the vehicle", "Motorcyclist": "motorcyclist", "Bicyclist": "bicyclist" };
+  const MVC_RESTRAINT_MAP = { "Seatbelt (lap/shoulder)": "restrained", "Unrestrained": "unrestrained", "Child safety seat": "restrained in a child safety seat as", "Unknown": "" };
+  const MVC_EXTRICATION_MAP = { "Self-extricated": "self-extricating", "Extricated by fire crews": "being extricated by fire crews", "Extricated by fire crews using the jaws of life": "being extricated by fire crews using the jaws of life", "Found already out of vehicle": "being found already out of the vehicle" };
+  const MVC_IMPACT_MAP = { "rollover": "rolled over", "head-on collision": "was struck head-on", "side-impact/T-bone": "was struck on the side", "rear-end collision": "was rear-ended" };
+  const MVC_ENTRAP_METHOD_MAP = { "jaws of life": "with the jaws of life", "manual extrication": "via manual extrication", "other tool": "using extrication tools" };
+
+  function assembleMvcFragments(mvc, position) {
+    if (!mvc || (!mvc.role && !mvc.vehicleType)) return [];
+    const frags = [];
+    const vehicleType = mvc.vehicleType || "vehicle";
+    const restraintAdj = mvc.restraint ? MVC_RESTRAINT_MAP[mvc.restraint] : "";
+    const role = mvc.role ? MVC_ROLE_MAP[mvc.role] : "occupant";
+    const posPhrase = position || "found on scene";
+
+    if (mvc.vehicles) frags.push(`${mvc.vehicles} vehicle(s) were involved in the collision.`);
+
+    if (mvc.ejected) {
+      const ejectPoint = mvc.ejectionPoint || "the vehicle";
+      const impactPhrase = mvc.impactType ? MVC_IMPACT_MAP[mvc.impactType] : "was involved in an impact";
+      frags.push(`Pt was ${restraintAdj ? restraintAdj + " " : ""}${role} of ${vehicleType} who was ejected through the ${ejectPoint} after the vehicle ${impactPhrase}, found ${posPhrase}.`);
+    } else {
+      const extricationPhrase = mvc.extricationMethod ? MVC_EXTRICATION_MAP[mvc.extricationMethod] : "extrication";
+      frags.push(`Pt was ${restraintAdj ? restraintAdj + " " : ""}${role} of ${vehicleType}, found ${posPhrase} after ${extricationPhrase}.`);
+    }
+
+    if (mvc.damageSeverity) {
+      let dmg = `${vehicleType} sustained ${mvc.damageSeverity.toLowerCase()} damage`;
+      if (mvc.intrusion && mvc.intrusionLocation) dmg += ` with intrusion into the ${mvc.intrusionLocation} compartment`;
+      frags.push(dmg + ".");
+    }
+    if (mvc.airbags && mvc.airbags.length) {
+      if (mvc.airbags.includes("None deployed") && mvc.airbags.length === 1) {
+        frags.push("No airbags deployed.");
+      } else {
+        const list = mvc.airbags.filter(a => a !== "None deployed").map(a => a === "Front deployed" ? "front airbags" : "side airbags");
+        if (list.length) frags.push(`${joinList(list)} deployed.`);
+      }
+    }
+    if (mvc.entrapment) {
+      let ent = `Pt was entrapped, requiring approximately ${mvc.extricationTime || "[time]"} minutes for extrication`;
+      if (mvc.entrapmentMethod) ent += ` ${MVC_ENTRAP_METHOD_MAP[mvc.entrapmentMethod]}`;
+      frags.push(ent + ".");
+    }
+    if (mvc.estimatedSpeed) frags.push(`Estimated vehicle speed at time of impact was reported as ${mvc.estimatedSpeed}.`);
+    if (mvc.additionalFindings) frags.push(ensurePeriod(mvc.additionalFindings));
+    return frags;
+  }
+
+  function assembleChestPainSentence(s) {
+    if (!s.cpRadiation && !s.cpScale && !s.cpOnset && !s.chestPainMinutes && !s.chestPainTime && !s.cpRelief) return null;
+    const radiation = s.cpRadiation === "radiating" ? `radiating to ${s.cpRadiatesTo || "[location]"}` : (s.cpRadiation === "non-radiating" ? "non-radiating" : "");
+    let sentence = "Pt reports " + (radiation ? radiation + " " : "") + "chest pain";
+    if (s.cpScale) sentence += ` ${s.cpScale}/10`;
+    const timing = [];
+    if (s.cpOnset) timing.push(`${s.cpOnset} onset`);
+    if (s.chestPainMode === "duration" && s.chestPainMinutes) timing.push(`${s.chestPainMinutes} min ago`);
+    if (s.chestPainMode === "since" && s.chestPainTime) timing.push(`since ${s.chestPainTime}`);
+    if (timing.length) sentence += `, ${timing.join(" ")}`;
+    if (s.cpRelief) {
+      const meds = (s.cpReliefMeds || []).slice();
+      if (s.cpReliefMedsCustom) meds.push(s.cpReliefMedsCustom);
+      const joiner = s.cpRelief === "none" ? " or " : " and ";
+      const medsPhrase = meds.length ? meds.join(joiner) : "[medication]";
+      const reliefWord = s.cpRelief === "none" ? "no relief" : (s.cpRelief === "partial" ? "partial relief" : "full relief");
+      sentence += `, with ${reliefWord} from ${medsPhrase}`;
+    }
+    return sentence + ".";
+  }
+
   // ---------- section definitions ----------
   const SECTION_DEFS = {
 
@@ -264,6 +377,7 @@
         const s = getState("Dispatch");
         runData.units = (s.units || []).slice();
         runData.mutualAid = s.mutualAid !== undefined ? s.mutualAid : "Atlantic BLS";
+        runData.dispatchReason = (s.reason || "").trim();
         saveRunData();
       }
     },
@@ -273,18 +387,78 @@
         const s = getState("Arrival");
         if (!s.unitActions) s.unitActions = [];
         if (!s.draft) s.draft = { unit: null, mode: null, actions: [] };
+        if (!s.mvc) s.mvc = { airbags: [] };
+
+        quickFillTextRow(container, {
+          label: "Scene type", quickOptions: SCENE_TYPE_QUICK, dropdownOptions: SCENE_TYPE_DROPDOWN,
+          value: s.sceneType, onChange: v => { s.sceneType = v; s.subLocation = ""; ctx.rerender(); },
+          onTextInput: v => { s.sceneType = v; ctx.refreshPreview(); }
+        });
+
+        const subOptions = SUBLOCATION_MAP[s.sceneType];
+        if (subOptions) {
+          buttonsRow(container, { label: "Where in the scene", options: subOptions, value: s.subLocation, onChange: v => { s.subLocation = v; ctx.rerender(); } });
+        } else if (s.sceneType) {
+          textRow(container, { label: "Where in the scene (optional)", value: s.subLocation, placeholder: "e.g. near the bar", onInput: v => { s.subLocation = v; ctx.refreshPreview(); } });
+        }
 
         buttonsRow(container, { label: "Scene safety", options: ["safe on arrival", "made safe by law enforcement prior to arrival", "staged until scene was secured"], value: s.sceneSafety, onChange: v => { s.sceneSafety = v; ctx.rerender(); } });
+
+        toggleChip(container, { label: "This is a motor vehicle collision", checked: !!s.mvcOn, onChange: v => { s.mvcOn = v; ctx.rerender(); } });
+
         buttonsRow(container, { label: "Position found", options: [
-          { label: "Sitting in a chair", value: "sitting in a chair" }, { label: "Supine on the floor", value: "supine on the floor" },
-          { label: "Supine in bed", value: "supine in bed" }, { label: "Standing", value: "standing" },
-          { label: "Ambulatory on scene", value: "ambulatory on scene" }, { label: "In a position of comfort", value: "in a position of comfort" }
+          { label: "Sitting", value: "sitting" }, { label: "Standing", value: "standing" },
+          { label: "Supine", value: "supine" }, { label: "Prone", value: "prone" },
+          { label: "Left lateral", value: "in the left lateral position" }, { label: "Right lateral", value: "in the right lateral position" },
+          { label: "Position of comfort", value: "in a position of comfort" }
         ], value: s.position, onChange: v => { s.position = v; ctx.rerender(); } });
-        quickFillTextRow(container, { label: "Location", quickOptions: ["kitchen", "bedroom", "bathroom", "living room", "front yard/outside", "workplace", "vehicle"], value: s.location, onChange: v => { s.location = v; ctx.rerender(); }, onTextInput: v => { s.location = v; ctx.refreshPreview(); } });
-        buttonsRow(container, { label: "Distress level", options: [
-          { label: "No apparent distress", value: "no apparent distress" }, { label: "Mild respiratory distress", value: "mild respiratory distress" },
-          { label: "Moderate respiratory distress", value: "moderate respiratory distress" }, { label: "Severe respiratory distress", value: "severe respiratory distress" }
-        ], value: s.distress, onChange: v => { s.distress = v; ctx.rerender(); } });
+
+        if (!s.mvcOn) {
+          buttonsRow(container, { label: "Distress level", options: [
+            { label: "No apparent distress", value: "no apparent distress" }, { label: "Mild respiratory distress", value: "mild respiratory distress" },
+            { label: "Moderate respiratory distress", value: "moderate respiratory distress" }, { label: "Severe respiratory distress", value: "severe respiratory distress" }
+          ], value: s.distress, onChange: v => { s.distress = v; ctx.rerender(); } });
+        }
+
+        if (s.mvcOn) {
+          const mvc = s.mvc;
+          const mvcBox = document.createElement("div");
+          mvcBox.className = "repeat-group";
+          const mvcTitle = document.createElement("div");
+          mvcTitle.className = "repeat-group-title";
+          mvcTitle.textContent = "Motor vehicle collision details";
+          mvcBox.appendChild(mvcTitle);
+
+          buttonsRow(mvcBox, { label: "Vehicles involved", options: ["1", "2", "3+"], value: mvc.vehicles, onChange: v => { mvc.vehicles = v; ctx.rerender(); } });
+          buttonsRow(mvcBox, { label: "Pt's role", options: Object.keys(MVC_ROLE_MAP), value: mvc.role, onChange: v => { mvc.role = v; ctx.rerender(); } });
+          quickFillTextRow(mvcBox, { label: "Vehicle type", quickOptions: ["Sedan", "SUV", "Pickup truck", "Van", "Motorcycle", "Commercial/box truck", "Bus"], value: mvc.vehicleType, onChange: v => { mvc.vehicleType = v; ctx.rerender(); }, onTextInput: v => { mvc.vehicleType = v; ctx.refreshPreview(); } });
+          buttonsRow(mvcBox, { label: "Restraint", options: Object.keys(MVC_RESTRAINT_MAP), value: mvc.restraint, onChange: v => { mvc.restraint = v; ctx.rerender(); } });
+
+          toggleChip(mvcBox, { label: "Pt was ejected", checked: !!mvc.ejected, onChange: v => { mvc.ejected = v; ctx.rerender(); } });
+          if (mvc.ejected) {
+            buttonsRow(mvcBox, { label: "Ejected through", options: ["windshield", "rear window", "side window", "driver door", "passenger door"], value: mvc.ejectionPoint, onChange: v => { mvc.ejectionPoint = v; ctx.rerender(); } });
+            buttonsRow(mvcBox, { label: "Vehicle impact", options: Object.keys(MVC_IMPACT_MAP), value: mvc.impactType, onChange: v => { mvc.impactType = v; ctx.rerender(); } });
+          } else {
+            buttonsRow(mvcBox, { label: "Extrication", options: Object.keys(MVC_EXTRICATION_MAP), value: mvc.extricationMethod, onChange: v => { mvc.extricationMethod = v; ctx.rerender(); } });
+          }
+
+          buttonsRow(mvcBox, { label: "Damage severity", options: ["Minor", "Moderate", "Severe", "Vehicle totaled"], value: mvc.damageSeverity, onChange: v => { mvc.damageSeverity = v; ctx.rerender(); } });
+          buttonsRow(mvcBox, { label: "Airbags", multi: true, options: ["Front deployed", "Side deployed", "None deployed"], value: mvc.airbags || [], onChange: v => { mvc.airbags = v; ctx.rerender(); } });
+
+          toggleChip(mvcBox, { label: "Intrusion into passenger compartment", checked: !!mvc.intrusion, onChange: v => { mvc.intrusion = v; ctx.rerender(); } });
+          if (mvc.intrusion) {
+            buttonsRow(mvcBox, { label: "Intrusion location", options: ["driver", "passenger", "roof", "other"], value: mvc.intrusionLocation, onChange: v => { mvc.intrusionLocation = v; ctx.rerender(); } });
+          }
+          toggleChip(mvcBox, { label: "Pt was entrapped", checked: !!mvc.entrapment, onChange: v => { mvc.entrapment = v; ctx.rerender(); } });
+          if (mvc.entrapment) {
+            buttonsRow(mvcBox, { label: "Extrication method", options: Object.keys(MVC_ENTRAP_METHOD_MAP), value: mvc.entrapmentMethod, onChange: v => { mvc.entrapmentMethod = v; ctx.rerender(); } });
+            textRow(mvcBox, { label: "Extrication time (minutes)", value: mvc.extricationTime, placeholder: "e.g. 15", onInput: v => { mvc.extricationTime = v; ctx.refreshPreview(); } });
+          }
+          textRow(mvcBox, { label: "Estimated speed (optional)", value: mvc.estimatedSpeed, placeholder: "e.g. 40 mph per bystander", onInput: v => { mvc.estimatedSpeed = v; ctx.refreshPreview(); } });
+          textRow(mvcBox, { label: "Additional scene/patient findings — paint the picture", value: mvc.additionalFindings, placeholder: "e.g. unresponsive with agonal respirations", onInput: v => { mvc.additionalFindings = v; ctx.refreshPreview(); } });
+
+          container.appendChild(mvcBox);
+        }
 
         const group = document.createElement("div");
         group.className = "repeat-group";
@@ -309,12 +483,9 @@
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm";
         addBtn.textContent = "Add unit action";
-        const addMsg = document.createElement("span");
-        addMsg.className = "status-line err";
-        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
           if (!s.draft.unit || !s.draft.mode) {
-            addMsg.textContent = !s.draft.unit ? "Pick or type a unit first." : "Pick assessing or rendering care first.";
+            showToast(!s.draft.unit ? "Pick or type a unit first." : "Pick assessing or rendering care first.");
             return;
           }
           s.unitActions.push({ id: uid(), unit: s.draft.unit, mode: s.draft.mode, actions: (s.draft.actions || []).slice() });
@@ -322,7 +493,6 @@
           ctx.rerender();
         };
         group.appendChild(addBtn);
-        group.appendChild(addMsg);
 
         s.unitActions.forEach(inst => {
           const row = document.createElement("div");
@@ -342,10 +512,15 @@
       assemble() {
         const s = getState("Arrival");
         const frags = [];
+        if (s.sceneType) {
+          frags.push(`Incident occurred at ${s.sceneType}${s.subLocation ? `, in the ${s.subLocation.toLowerCase()}` : ""}.`);
+        }
         if (s.sceneSafety) frags.push(`Scene was ${s.sceneSafety}.`);
-        if (s.position) {
+
+        if (s.mvcOn && s.mvc && (s.mvc.role || s.mvc.vehicleType)) {
+          frags.push(...assembleMvcFragments(s.mvc, s.position));
+        } else if (s.position) {
           let sentence = `Pt found ${s.position}`;
-          if (s.location) sentence += ` in the ${s.location}`;
           if (s.distress) sentence += `, in ${s.distress}`;
           frags.push(sentence + ".");
         }
@@ -377,12 +552,9 @@
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm";
         addBtn.textContent = "Add";
-        const addMsg = document.createElement("span");
-        addMsg.className = "status-line err";
-        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
           if (!s.draft.source || !s.draft.text.trim()) {
-            addMsg.textContent = !s.draft.source ? "Pick a source first." : "Type what was reported first.";
+            showToast(!s.draft.source ? "Pick a source first." : "Type what was reported first.");
             return;
           }
           s.entries.push({ id: uid(), source: s.draft.source, text: s.draft.text.trim() });
@@ -390,7 +562,6 @@
           ctx.rerender();
         };
         group.appendChild(addBtn);
-        group.appendChild(addMsg);
         s.entries.forEach(e => {
           const row = document.createElement("div");
           row.className = "repeat-instance";
@@ -416,11 +587,22 @@
         if (cx.includes("seizure")) {
           textRow(container, { label: "Seizure duration (minutes)", value: s.seizureMinutes, placeholder: "e.g. 7", onInput: v => { s.seizureMinutes = v; ctx.refreshPreview(); } });
         } else if (cx.includes("chest pain")) {
-          buttonsRow(container, { label: "Chest pain timing", options: [{ label: "Duration", value: "duration" }, { label: "Since a specific time", value: "since" }], value: s.chestPainMode, onChange: v => { s.chestPainMode = v; ctx.rerender(); } });
+          buttonsRow(container, { label: "Radiation", options: [{ label: "Non-radiating", value: "non-radiating" }, { label: "Radiating", value: "radiating" }], value: s.cpRadiation, onChange: v => { s.cpRadiation = v; ctx.rerender(); } });
+          if (s.cpRadiation === "radiating") {
+            textRow(container, { label: "Radiates to", value: s.cpRadiatesTo, placeholder: "e.g. left arm", onInput: v => { s.cpRadiatesTo = v; ctx.refreshPreview(); } });
+          }
+          textRow(container, { label: "Pain scale (0-10)", value: s.cpScale, placeholder: "e.g. 8", onInput: v => { s.cpScale = v; ctx.refreshPreview(); } });
+          buttonsRow(container, { label: "Onset", options: [{ label: "Sudden", value: "sudden" }, { label: "Gradual", value: "gradual" }], value: s.cpOnset, onChange: v => { s.cpOnset = v; ctx.rerender(); } });
+          buttonsRow(container, { label: "Timing", options: [{ label: "Duration", value: "duration" }, { label: "Since a specific time", value: "since" }], value: s.chestPainMode, onChange: v => { s.chestPainMode = v; ctx.rerender(); } });
           if (s.chestPainMode === "duration") {
             textRow(container, { label: "Minutes", value: s.chestPainMinutes, placeholder: "e.g. 30", onInput: v => { s.chestPainMinutes = v; ctx.refreshPreview(); } });
           } else if (s.chestPainMode === "since") {
             textRow(container, { label: "Since (time)", value: s.chestPainTime, placeholder: "e.g. 1530", onInput: v => { s.chestPainTime = v; ctx.refreshPreview(); } });
+          }
+          buttonsRow(container, { label: "Relief", options: [{ label: "No relief", value: "none" }, { label: "Partial relief", value: "partial" }, { label: "Full relief", value: "full" }], value: s.cpRelief, onChange: v => { s.cpRelief = v; ctx.rerender(); } });
+          if (s.cpRelief) {
+            buttonsRow(container, { label: "From", multi: true, options: [{ label: "Aspirin", value: "Aspirin" }, { label: "Nitro", value: "nitro" }], value: s.cpReliefMeds || [], onChange: v => { s.cpReliefMeds = v; ctx.rerender(); } });
+            textRow(container, { label: "Other medication (optional)", value: s.cpReliefMedsCustom, onInput: v => { s.cpReliefMedsCustom = v; ctx.refreshPreview(); } });
           }
         } else if (cx.includes("difficulty breathing")) {
           buttonsRow(container, { label: "Onset", options: [{ label: "Sudden", value: "sudden" }, { label: "Gradual", value: "gradual" }], value: s.breathingOnset, onChange: v => { s.breathingOnset = v; ctx.rerender(); } });
@@ -436,15 +618,16 @@
         const s = getState("History");
         const frags = [];
         (s.entries || []).forEach(e => frags.push(`${e.source} reports ${e.text}.`));
-        if (s.complaint) frags.push(`Pt's chief complaint is ${s.complaint}.`);
         const cx = (s.complaint || "").toLowerCase();
-        if (cx.includes("seizure") && s.seizureMinutes) frags.push(`Seizure activity lasted approximately ${s.seizureMinutes} minutes.`);
         if (cx.includes("chest pain")) {
-          if (s.chestPainMode === "duration" && s.chestPainMinutes) frags.push(`Chest pain ongoing for ${s.chestPainMinutes} minutes.`);
-          if (s.chestPainMode === "since" && s.chestPainTime) frags.push(`Chest pain since ${s.chestPainTime}.`);
+          const cpSentence = assembleChestPainSentence(s);
+          frags.push(cpSentence || `Pt's chief complaint is ${s.complaint}.`);
+        } else {
+          if (s.complaint) frags.push(`Pt's chief complaint is ${s.complaint}.`);
+          if (cx.includes("seizure") && s.seizureMinutes) frags.push(`Seizure activity lasted approximately ${s.seizureMinutes} minutes.`);
+          if (cx.includes("difficulty breathing") && s.breathingOnset) frags.push(`Difficulty breathing of ${s.breathingOnset} onset.`);
+          if (cx.includes("altered mental status") && s.amsBaseline && s.amsCurrent) frags.push(`Pt's baseline mental status is ${s.amsBaseline}; currently presenting as ${s.amsCurrent}.`);
         }
-        if (cx.includes("difficulty breathing") && s.breathingOnset) frags.push(`Difficulty breathing of ${s.breathingOnset} onset.`);
-        if (cx.includes("altered mental status") && s.amsBaseline && s.amsCurrent) frags.push(`Pt's baseline mental status is ${s.amsBaseline}; currently presenting as ${s.amsCurrent}.`);
         if (s.lkw) frags.push(`Pt last known well at ${s.lkw}.`);
         if (s.pmh) frags.push(`Pertinent medical history includes ${s.pmh}.`);
         return frags.join(" ");
@@ -454,25 +637,111 @@
     Assessment: {
       renderTab(container, ctx) {
         const s = getState("Assessment");
-        if (!s.findings) s.findings = [];
-        buttonsRow(container, {
-          label: "Findings (select any that apply)",
-          multi: true,
-          value: s.findings,
-          options: [
-            { label: "Extremities normal", value: "Pt demonstrates spontaneous movement of all extremities with no motor or sensory deficits noted." },
-            { label: "Denies CP/SOB/ABD pain, lungs clear", value: "Pt denies chest pain, shortness of breath, or abdominal pain. Lung sounds are clear bilaterally with equal rise and fall of the chest noted." },
-            { label: "Head/neck normal", value: "PERRLA; HEENT exam negative; neck supple; no JVD; trachea midline." },
-            { label: "Abdomen normal", value: "Abdomen is soft, nontender, and non-distended with no reported pain or discomfort." },
-            { label: "Perfusion normal", value: "CSM intact x4 with capillary refill less than 3 seconds." },
-            { label: "No trauma noted", value: "No recent trauma was reported by pt, and no obvious signs of trauma were noted during assessment." }
-          ],
-          onChange: v => { s.findings = v; ctx.rerender(); }
+        if (!s.skin) s.skin = {};
+        if (!s.headFace) s.headFace = { findings: [] };
+        if (!s.speechNeuro) s.speechNeuro = { findings: [] };
+        if (!s.eyes) s.eyes = {};
+
+        function regionBox(titleText) {
+          const box = document.createElement("div");
+          box.className = "repeat-group";
+          const t = document.createElement("div");
+          t.className = "repeat-group-title";
+          t.textContent = titleText;
+          box.appendChild(t);
+          container.appendChild(box);
+          return box;
+        }
+
+        // Skin
+        const skinBox = regionBox("Skin");
+        const skinPreset = document.createElement("button");
+        skinPreset.className = "choice-btn"; skinPreset.textContent = "PWD (pink, warm, dry)";
+        skinPreset.style.marginBottom = "10px";
+        skinPreset.onclick = () => { s.skin = { color: "pink", moisture: "dry", temp: "warm" }; ctx.rerender(); };
+        skinBox.appendChild(skinPreset);
+        buttonsRow(skinBox, { label: "Color", options: ["pink", "pale", "cyanotic", "flushed", "jaundiced"], value: s.skin.color, onChange: v => { s.skin.color = v; ctx.rerender(); } });
+        buttonsRow(skinBox, { label: "Moisture", options: ["dry", "diaphoretic", "clammy"], value: s.skin.moisture, onChange: v => { s.skin.moisture = v; ctx.rerender(); } });
+        buttonsRow(skinBox, { label: "Temperature", options: ["warm", "hot", "cool", "cold"], value: s.skin.temp, onChange: v => { s.skin.temp = v; ctx.rerender(); } });
+
+        // Head/Face
+        const hfBox = regionBox("Head/Face");
+        toggleChip(hfBox, { label: "Normal — no trauma/swelling/bruising/droop", checked: !!s.headFace.normal, onChange: v => { s.headFace = { normal: v, findings: [] }; ctx.rerender(); } });
+        buttonsRow(hfBox, { label: "Findings (select any)", multi: true, options: ["Signs of trauma", "Swelling", "Bruising", "Bleeding", "Facial droop"], value: s.headFace.findings, onChange: v => { s.headFace = { normal: false, findings: v }; ctx.rerender(); } });
+
+        // Speech & Neuro Screen
+        const snBox = regionBox("Speech & Neuro Screen");
+        toggleChip(snBox, { label: "Normal — no speech deficits", checked: !!s.speechNeuro.normal, onChange: v => { s.speechNeuro = { normal: v, findings: [] }; ctx.rerender(); } });
+        buttonsRow(snBox, { label: "Findings (select any)", multi: true, options: ["Slurred speech", "Difficulty speaking", "Difficulty finding words", "Difficulty swallowing"], value: s.speechNeuro.findings, onChange: v => { s.speechNeuro = { normal: false, findings: v }; ctx.rerender(); } });
+
+        // Eyes
+        const eyeBox = regionBox("Eyes");
+        const perrlaBtn = document.createElement("button");
+        perrlaBtn.className = "choice-btn"; perrlaBtn.textContent = "PERRLA (both normal)";
+        perrlaBtn.style.marginBottom = "10px";
+        perrlaBtn.onclick = () => { s.eyes = { leftSize: "Normal", leftReactivity: "Reactive", rightSize: "Normal", rightReactivity: "Reactive" }; ctx.rerender(); };
+        eyeBox.appendChild(perrlaBtn);
+        buttonsRow(eyeBox, { label: "Left — size", options: ["Normal", "Dilated", "Constricted", "Pinpoint"], value: s.eyes.leftSize, onChange: v => { s.eyes.leftSize = v; ctx.rerender(); } });
+        buttonsRow(eyeBox, { label: "Left — reactivity", options: ["Reactive", "Sluggish", "Non-reactive", "Fixed"], value: s.eyes.leftReactivity, onChange: v => { s.eyes.leftReactivity = v; ctx.rerender(); } });
+        buttonsRow(eyeBox, { label: "Right — size", options: ["Normal", "Dilated", "Constricted", "Pinpoint"], value: s.eyes.rightSize, onChange: v => { s.eyes.rightSize = v; ctx.rerender(); } });
+        buttonsRow(eyeBox, { label: "Right — reactivity", options: ["Reactive", "Sluggish", "Non-reactive", "Fixed"], value: s.eyes.rightReactivity, onChange: v => { s.eyes.rightReactivity = v; ctx.rerender(); } });
+
+        // Remaining regions — simple normal-finding toggles (placeholders for a later detail pass)
+        const simpleRegions = [
+          ["neckNormal", "Neck", "Neck supple; no JVD; trachea midline."],
+          ["chestNormal", "Chest/Lungs", "Pt denies chest pain or shortness of breath. Lung sounds are clear bilaterally with equal rise and fall of the chest noted."],
+          ["cardiacNormal", "Cardiac", "Regular rate and rhythm; no gallops, rubs, or murmurs appreciated."],
+          ["abdomenNormal", "Abdomen", "Abdomen is soft, nontender, and non-distended with no reported pain or discomfort."],
+          ["backNormal", "Back", "No step-offs, tenderness, or deformity noted to the back."],
+          ["extremitiesNormal", "Extremities", "Pt demonstrates spontaneous movement of all extremities with no motor or sensory deficits noted."],
+          ["perfusionNormal", "Perfusion", "CSM intact x4 with capillary refill less than 3 seconds."],
+          ["neuroNormal", "Neuro/Mental Status", "Neuro grossly intact; no focal deficits noted."],
+          ["generalNoTrauma", "General", "No recent trauma was reported by pt, and no obvious signs of trauma were noted during assessment."]
+        ];
+        simpleRegions.forEach(([key, label, sentence]) => {
+          toggleChip(container, { label: `${label}: normal`, checked: !!s[key], onChange: v => { s[key] = v; ctx.rerender(); } });
         });
       },
       assemble() {
         const s = getState("Assessment");
-        return (s.findings || []).join(" ");
+        const frags = [];
+
+        if (s.skin && (s.skin.color || s.skin.moisture || s.skin.temp)) {
+          const parts = [s.skin.color, s.skin.moisture, s.skin.temp].filter(Boolean);
+          frags.push(`Skin is ${joinList(parts)}.`);
+        }
+        if (s.headFace) {
+          if (s.headFace.normal) frags.push("No signs of trauma, swelling, or bruising noted to the head or face. Face symmetric, no droop noted.");
+          else if (s.headFace.findings && s.headFace.findings.length) frags.push(`${joinList(s.headFace.findings)} noted to the head/face.`);
+        }
+        if (s.speechNeuro) {
+          if (s.speechNeuro.normal) frags.push("No slurred speech, difficulty speaking, word-finding difficulty, or swallowing difficulty noted.");
+          else if (s.speechNeuro.findings && s.speechNeuro.findings.length) frags.push(`${joinList(s.speechNeuro.findings)} noted.`);
+        }
+        if (s.eyes) {
+          const e = s.eyes;
+          if (e.leftSize === "Normal" && e.leftReactivity === "Reactive" && e.rightSize === "Normal" && e.rightReactivity === "Reactive") {
+            frags.push("PERRLA.");
+          } else if (e.leftSize && e.rightSize && e.leftSize === e.rightSize && e.leftReactivity === e.rightReactivity) {
+            frags.push(`Pupils bilaterally ${e.leftSize.toLowerCase()} and ${(e.leftReactivity || "").toLowerCase()}.`);
+          } else {
+            const clauses = [];
+            if (e.leftSize || e.leftReactivity) clauses.push(`left pupil ${(e.leftSize || "").toLowerCase()}${e.leftReactivity ? " and " + e.leftReactivity.toLowerCase() : ""}`.trim());
+            if (e.rightSize || e.rightReactivity) clauses.push(`right pupil ${(e.rightSize || "").toLowerCase()}${e.rightReactivity ? " and " + e.rightReactivity.toLowerCase() : ""}`.trim());
+            if (clauses.length) frags.push(clauses.join("; ") + ".");
+          }
+        }
+        if (s.neckNormal) frags.push("Neck supple; no JVD; trachea midline.");
+        if (s.chestNormal) frags.push("Pt denies chest pain or shortness of breath. Lung sounds are clear bilaterally with equal rise and fall of the chest noted.");
+        if (s.cardiacNormal) frags.push("Regular rate and rhythm; no gallops, rubs, or murmurs appreciated.");
+        if (s.abdomenNormal) frags.push("Abdomen is soft, nontender, and non-distended with no reported pain or discomfort.");
+        if (s.backNormal) frags.push("No step-offs, tenderness, or deformity noted to the back.");
+        if (s.extremitiesNormal) frags.push("Pt demonstrates spontaneous movement of all extremities with no motor or sensory deficits noted.");
+        if (s.perfusionNormal) frags.push("CSM intact x4 with capillary refill less than 3 seconds.");
+        if (s.neuroNormal) frags.push("Neuro grossly intact; no focal deficits noted.");
+        if (s.generalNoTrauma) frags.push("No recent trauma was reported by pt, and no obvious signs of trauma were noted during assessment.");
+
+        return frags.join(" ");
       }
     },
 
@@ -546,12 +815,9 @@
         buttonsRow(group, { label: "Result", options: ["without complication", "with improvement noted", "with no change noted"], value: s.draft.result, onChange: v => { s.draft.result = v; ctx.rerender(); } });
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm"; addBtn.textContent = "Add treatment";
-        const addMsg = document.createElement("span");
-        addMsg.className = "status-line err";
-        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
           if (!s.draft.name || !s.draft.result) {
-            addMsg.textContent = !s.draft.name ? "Pick a treatment first." : "Pick a result first.";
+            showToast(!s.draft.name ? "Pick a treatment first." : "Pick a result first.");
             return;
           }
           s.treatments.push({ id: uid(), name: s.draft.name, result: s.draft.result });
@@ -559,7 +825,6 @@
           ctx.rerender();
         };
         group.appendChild(addBtn);
-        group.appendChild(addMsg);
         s.treatments.forEach(t => {
           const row = document.createElement("div"); row.className = "repeat-instance";
           row.innerHTML = `<span class="txt">${escapeHtml(t.name)} was administered, ${escapeHtml(t.result)}.</span>`;
@@ -706,6 +971,7 @@
     parts.push(`<b>Units:</b> <span class="chip">${runData.units.length ? escapeHtml(runData.units.join(", ")) : "none yet"}</span>`);
     parts.push(`<b>Mutual aid:</b> <span class="chip">${escapeHtml(runData.mutualAid || "—")}</span>`);
     parts.push(`<b>Facility:</b> <span class="chip">${escapeHtml(runData.facility || "not set yet")}</span>`);
+    parts.push(`<b>Reason:</b> <span class="chip">${escapeHtml(runData.dispatchReason || "not set yet")}</span>`);
     el.innerHTML = parts.join(" &nbsp; ");
   }
 
@@ -726,14 +992,11 @@
     const insertBtn = document.createElement("button");
     insertBtn.className = "btn btn-primary btn-sm";
     insertBtn.textContent = narrativeBlocks[activeSection] ? "Update this section" : "Insert this section";
-    const insertMsg = document.createElement("span");
-    insertMsg.className = "status-line err";
     insertBtn.onclick = () => {
       const ok = insertSection(activeSection);
-      if (!ok) insertMsg.textContent = "Nothing built yet — make a selection above first.";
+      if (!ok) showToast("Nothing built yet — make a selection above first.");
     };
     actions.appendChild(insertBtn);
-    actions.appendChild(insertMsg);
     wrap.appendChild(actions);
 
     // manual "type your own" — appends to (not replaces) the section block
@@ -1117,7 +1380,7 @@
         SECTIONS.forEach(sec => { narrativeBlocks[sec.key] = ""; });
         narrativeBlocks["_aiDraft"] = "";
         sectionState = {}; lastGenerated = {};
-        runData = { units: [], mutualAid: "Atlantic BLS", facility: "" };
+        runData = { units: [], mutualAid: "Atlantic BLS", facility: "", dispatchReason: "" };
         saveBlocks(); saveSectionState(); saveLastGenerated(); saveRunData();
         $("notesBox").value = ""; saveNotes();
         renderSectionTabs(); renderNarrativePanel(); renderActiveTab(); renderAiDraftBox();
