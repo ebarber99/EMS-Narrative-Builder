@@ -172,9 +172,13 @@
     container.appendChild(row);
   }
 
-  // Quick buttons + optional dropdown, both writing into one freely-editable text field.
+  // Quick buttons + optional dropdown + a free-typed box, all writing into one field.
+  // Buttons/dropdown are discrete clicks (onChange, full rerender is fine).
+  // The typed box fires on every keystroke, so it must NEVER trigger a full rerender —
+  // it uses onTextInput (lightweight state update) and, only if needed, onTextBlur
+  // (a rerender once the person stops typing, e.g. to reveal fields that depend on it).
   function quickFillTextRow(container, opts) {
-    const { label, quickOptions, dropdownOptions, value, placeholder, onChange } = opts;
+    const { label, quickOptions, dropdownOptions, value, placeholder, onChange, onTextInput, onTextBlur } = opts;
     const row = document.createElement("div");
     row.className = "field-row";
     if (label) {
@@ -219,7 +223,8 @@
     inp.type = "text";
     inp.value = value || "";
     inp.placeholder = placeholder || "type your own...";
-    inp.oninput = () => onChange(inp.value);
+    inp.oninput = () => { (onTextInput || onChange)(inp.value); };
+    if (onTextBlur) inp.onblur = () => onTextBlur(inp.value);
     row.appendChild(inp);
     container.appendChild(row);
   }
@@ -243,7 +248,8 @@
           quickOptions: ["chest pain", "difficulty breathing", "a cardiac arrest", "a seizure"],
           dropdownOptions: ["a fall", "abdominal pain", "an allergic reaction", "altered mental status", "a syncopal episode", "a possible overdose", "a psychiatric emergency", "a traumatic injury", "a sick person", "a tachycardic patient", "a motor vehicle collision"],
           value: s.reason,
-          onChange: v => { s.reason = v; ctx.rerender(); }
+          onChange: v => { s.reason = v; ctx.rerender(); },
+          onTextInput: v => { s.reason = v; ctx.refreshPreview(); }
         });
       },
       assemble(ctx) {
@@ -274,7 +280,7 @@
           { label: "Supine in bed", value: "supine in bed" }, { label: "Standing", value: "standing" },
           { label: "Ambulatory on scene", value: "ambulatory on scene" }, { label: "In a position of comfort", value: "in a position of comfort" }
         ], value: s.position, onChange: v => { s.position = v; ctx.rerender(); } });
-        quickFillTextRow(container, { label: "Location", quickOptions: ["kitchen", "bedroom", "bathroom", "living room", "front yard/outside", "workplace", "vehicle"], value: s.location, onChange: v => { s.location = v; ctx.rerender(); } });
+        quickFillTextRow(container, { label: "Location", quickOptions: ["kitchen", "bedroom", "bathroom", "living room", "front yard/outside", "workplace", "vehicle"], value: s.location, onChange: v => { s.location = v; ctx.rerender(); }, onTextInput: v => { s.location = v; ctx.refreshPreview(); } });
         buttonsRow(container, { label: "Distress level", options: [
           { label: "No apparent distress", value: "no apparent distress" }, { label: "Mild respiratory distress", value: "mild respiratory distress" },
           { label: "Moderate respiratory distress", value: "moderate respiratory distress" }, { label: "Severe respiratory distress", value: "severe respiratory distress" }
@@ -290,8 +296,9 @@
         if (!runData.units.length) {
           const hint = document.createElement("div");
           hint.className = "empty-hint";
-          hint.textContent = "Select responding units on the Dispatch tab to pick from here.";
+          hint.textContent = "Tip: insert the Dispatch section first and these become buttons. For now, type the unit:";
           group.appendChild(hint);
+          textRow(group, { label: "Which unit", value: s.draft.unit, placeholder: "e.g. E3", onInput: v => { s.draft.unit = v; } });
         } else {
           buttonsRow(group, { label: "Which unit", options: runData.units, value: s.draft.unit, onChange: v => { s.draft.unit = v; ctx.rerender(); } });
         }
@@ -302,13 +309,20 @@
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm";
         addBtn.textContent = "Add unit action";
+        const addMsg = document.createElement("span");
+        addMsg.className = "status-line err";
+        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
-          if (!s.draft.unit || !s.draft.mode) return;
+          if (!s.draft.unit || !s.draft.mode) {
+            addMsg.textContent = !s.draft.unit ? "Pick or type a unit first." : "Pick assessing or rendering care first.";
+            return;
+          }
           s.unitActions.push({ id: uid(), unit: s.draft.unit, mode: s.draft.mode, actions: (s.draft.actions || []).slice() });
           s.draft = { unit: null, mode: null, actions: [] };
           ctx.rerender();
         };
         group.appendChild(addBtn);
+        group.appendChild(addMsg);
 
         s.unitActions.forEach(inst => {
           const row = document.createElement("div");
@@ -363,13 +377,20 @@
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm";
         addBtn.textContent = "Add";
+        const addMsg = document.createElement("span");
+        addMsg.className = "status-line err";
+        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
-          if (!s.draft.source || !s.draft.text.trim()) return;
+          if (!s.draft.source || !s.draft.text.trim()) {
+            addMsg.textContent = !s.draft.source ? "Pick a source first." : "Type what was reported first.";
+            return;
+          }
           s.entries.push({ id: uid(), source: s.draft.source, text: s.draft.text.trim() });
           s.draft = { source: null, text: "" };
           ctx.rerender();
         };
         group.appendChild(addBtn);
+        group.appendChild(addMsg);
         s.entries.forEach(e => {
           const row = document.createElement("div");
           row.className = "repeat-instance";
@@ -384,9 +405,11 @@
 
         quickFillTextRow(container, {
           label: "Chief complaint",
-          dropdownOptions: ["chest pain", "difficulty breathing", "a seizure", "altered mental status", "abdominal pain", "an allergic reaction", "a fall", "a syncopal episode", "a possible overdose", "a psychiatric emergency", "a traumatic injury", "a sick person"],
+          dropdownOptions: ["chest pain", "difficulty breathing", "a seizure", "altered mental status", "abdominal pain", "an allergic reaction", "a fall", "a syncopal episode", "a possible overdose", "a psychiatric emergency", "a traumatic injury", "a sick person", "a motor vehicle collision"],
           value: s.complaint,
-          onChange: v => { s.complaint = v; ctx.rerender(); }
+          onChange: v => { s.complaint = v; ctx.rerender(); },
+          onTextInput: v => { s.complaint = v; ctx.refreshPreview(); },
+          onTextBlur: () => ctx.rerender()
         });
 
         const cx = (s.complaint || "").toLowerCase();
@@ -470,16 +493,16 @@
         container.appendChild(inline);
 
         buttonsRow(container, { label: "IV gauge", options: ["14", "16", "18", "20", "22", "24"], value: s.ivGauge, onChange: v => { s.ivGauge = v; ctx.rerender(); } });
-        quickFillTextRow(container, { label: "IV site", quickOptions: ["L AC", "R AC", "L hand", "R hand"], dropdownOptions: ["L FA", "R FA", "EJ", "IO"], value: s.ivSite, onChange: v => { s.ivSite = v; ctx.rerender(); } });
+        quickFillTextRow(container, { label: "IV site", quickOptions: ["L AC", "R AC", "L hand", "R hand"], dropdownOptions: ["L FA", "R FA", "EJ", "IO"], value: s.ivSite, onChange: v => { s.ivSite = v; ctx.rerender(); }, onTextInput: v => { s.ivSite = v; ctx.refreshPreview(); } });
         toggleChip(container, { label: "No IV — poor vascular access", checked: !!s.noIv, onChange: v => { s.noIv = v; ctx.rerender(); } });
 
         buttonsRow(container, { label: "ECG", options: [{ label: "4-lead", value: "4-lead" }, { label: "12-lead", value: "12-lead" }], value: s.ecgType, onChange: v => { s.ecgType = v; ctx.rerender(); } });
-        quickFillTextRow(container, { label: "Rhythm", quickOptions: ["sinus rhythm", "sinus tachycardia", "sinus bradycardia"], dropdownOptions: ["atrial fibrillation", "atrial flutter", "supraventricular tachycardia"], value: s.ecgRhythm, onChange: v => { s.ecgRhythm = v; ctx.rerender(); } });
+        quickFillTextRow(container, { label: "Rhythm", quickOptions: ["sinus rhythm", "sinus tachycardia", "sinus bradycardia"], dropdownOptions: ["atrial fibrillation", "atrial flutter", "supraventricular tachycardia"], value: s.ecgRhythm, onChange: v => { s.ecgRhythm = v; ctx.rerender(); }, onTextInput: v => { s.ecgRhythm = v; ctx.refreshPreview(); } });
         textRow(container, { label: "Rate", value: s.ecgRate, placeholder: "e.g. 90", onInput: v => { s.ecgRate = v; ctx.refreshPreview(); } });
         toggleChip(container, { label: "Add STEMI finding", checked: !!s.stemiOn, onChange: v => { s.stemiOn = v; ctx.rerender(); } });
         if (s.stemiOn) {
           textRow(container, { label: "Leads", value: s.stemiLeads, placeholder: "e.g. II, III, aVF", onInput: v => { s.stemiLeads = v; ctx.refreshPreview(); } });
-          quickFillTextRow(container, { label: "Location", quickOptions: ["inferior", "anterior", "lateral", "septal"], value: s.stemiLocation, onChange: v => { s.stemiLocation = v; ctx.rerender(); } });
+          quickFillTextRow(container, { label: "Location", quickOptions: ["inferior", "anterior", "lateral", "septal"], value: s.stemiLocation, onChange: v => { s.stemiLocation = v; ctx.rerender(); }, onTextInput: v => { s.stemiLocation = v; ctx.refreshPreview(); } });
         }
 
         buttonsRow(container, { label: "O2 device", options: ["n/c", "NRB", "BVM", "blow-by"], value: s.o2Device, onChange: v => { s.o2Device = v; ctx.rerender(); } });
@@ -523,13 +546,20 @@
         buttonsRow(group, { label: "Result", options: ["without complication", "with improvement noted", "with no change noted"], value: s.draft.result, onChange: v => { s.draft.result = v; ctx.rerender(); } });
         const addBtn = document.createElement("button");
         addBtn.className = "btn btn-ghost btn-sm"; addBtn.textContent = "Add treatment";
+        const addMsg = document.createElement("span");
+        addMsg.className = "status-line err";
+        addMsg.style.marginLeft = "8px";
         addBtn.onclick = () => {
-          if (!s.draft.name || !s.draft.result) return;
+          if (!s.draft.name || !s.draft.result) {
+            addMsg.textContent = !s.draft.name ? "Pick a treatment first." : "Pick a result first.";
+            return;
+          }
           s.treatments.push({ id: uid(), name: s.draft.name, result: s.draft.result });
           s.draft = { name: null, result: null };
           ctx.rerender();
         };
         group.appendChild(addBtn);
+        group.appendChild(addMsg);
         s.treatments.forEach(t => {
           const row = document.createElement("div"); row.className = "repeat-instance";
           row.innerHTML = `<span class="txt">${escapeHtml(t.name)} was administered, ${escapeHtml(t.result)}.</span>`;
@@ -610,7 +640,7 @@
         toggleChip(container, { label: "Notified via cell phone on recorded line", checked: !!s.plain, onChange: v => { s.plain = v; ctx.rerender(); } });
         toggleChip(container, { label: "This is an activation (STEMI/stroke/trauma/sepsis)", checked: !!s.activationOn, onChange: v => { s.activationOn = v; ctx.rerender(); } });
         if (s.activationOn) {
-          quickFillTextRow(container, { label: "Activation type", quickOptions: ["STEMI", "stroke", "trauma", "sepsis"], value: s.activationType, onChange: v => { s.activationType = v; ctx.rerender(); } });
+          quickFillTextRow(container, { label: "Activation type", quickOptions: ["STEMI", "stroke", "trauma", "sepsis"], value: s.activationType, onChange: v => { s.activationType = v; ctx.rerender(); }, onTextInput: v => { s.activationType = v; ctx.refreshPreview(); } });
         }
       },
       assemble() {
@@ -696,8 +726,14 @@
     const insertBtn = document.createElement("button");
     insertBtn.className = "btn btn-primary btn-sm";
     insertBtn.textContent = narrativeBlocks[activeSection] ? "Update this section" : "Insert this section";
-    insertBtn.onclick = () => insertSection(activeSection);
+    const insertMsg = document.createElement("span");
+    insertMsg.className = "status-line err";
+    insertBtn.onclick = () => {
+      const ok = insertSection(activeSection);
+      if (!ok) insertMsg.textContent = "Nothing built yet — make a selection above first.";
+    };
     actions.appendChild(insertBtn);
+    actions.appendChild(insertMsg);
     wrap.appendChild(actions);
 
     // manual "type your own" — appends to (not replaces) the section block
@@ -727,11 +763,11 @@
   function insertSection(key) {
     const def = SECTION_DEFS[key];
     const generated = def.assemble(ctx);
-    if (!generated) return;
+    if (!generated) return false;
     const existing = narrativeBlocks[key] || "";
     const wasHandEdited = existing && existing !== (lastGenerated[key] || "");
     if (existing && wasHandEdited) {
-      if (!confirm("This section has text that doesn't match what was last generated (looks hand-edited). Replace it with the newly built version?")) return;
+      if (!confirm("This section has text that doesn't match what was last generated (looks hand-edited). Replace it with the newly built version?")) return true; // user chose to cancel, not an error state
     }
     narrativeBlocks[key] = generated;
     lastGenerated[key] = generated;
@@ -740,6 +776,7 @@
     renderSectionTabs();
     renderNarrativePanel();
     renderActiveTab();
+    return true;
   }
 
   function appendToBlock(key, text) {
